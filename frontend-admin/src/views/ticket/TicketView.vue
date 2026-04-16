@@ -54,18 +54,31 @@
       </div>
 
       <!-- 表格 -->
-      <el-table :data="tableData" v-loading="loading" stripe style="width: 100%">
-        <el-table-column prop="id" label="ID" width="60" />
+      <el-table 
+        :data="tableData" 
+        v-loading="loading" 
+        stripe 
+        style="width: 100%"
+        @sort-change="handleSortChange"
+        :default-sort="{ prop: 'id', order: 'descending' }"
+        :sort-remote="true"
+      >
+        <el-table-column prop="id" label="ID" width="60" sortable />
         <el-table-column prop="name" label="票种名称" min-width="120" />
         <el-table-column prop="scenicSpotName" label="所属景区" min-width="120" />
         <el-table-column label="类别" width="100">
           <template #default="{ row }">{{ categoryMap[row.category] || row.category }}</template>
         </el-table-column>
-        <el-table-column prop="sellPrice" label="售价" width="90" align="right" />
-        <el-table-column prop="originalPrice" label="原价" width="90" align="right" />
-        <el-table-column prop="stock" label="库存" width="80" align="right" />
-        <el-table-column prop="dailyLimit" label="每日限额" width="100" align="right" />
-        <el-table-column prop="todaySold" label="今日已售" width="90" align="right" />
+        <el-table-column prop="sellPrice" label="售价" width="90" align="right" sortable />
+        <el-table-column prop="originalPrice" label="原价" width="90" align="right" sortable />
+        <el-table-column prop="stock" label="库存" width="80" align="right" sortable />
+        <el-table-column prop="dailyLimit" label="每日限额" width="100" align="right" sortable />
+        <el-table-column prop="todayRemaining" label="今日剩余" width="100" align="right" sortable>
+          <template #default="{ row }">
+            {{ row.dailyLimit && row.dailyLimit > 0 ? row.todayRemaining : row.stock }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="todaySold" label="今日已售" width="90" align="right" sortable />
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'info'" effect="light">
@@ -232,7 +245,9 @@ const query = reactive({
   size: 10,
   name: '',
   scenicSpotId: undefined as number | undefined,
-  category: ''
+  category: '',
+  sortBy: 'id',
+  sortOrder: 'desc'
 })
 
 const form = reactive({
@@ -278,7 +293,9 @@ async function loadData() {
       size: query.size,
       name: query.name || undefined,
       category: query.category || undefined,
-      scenicSpotId: query.scenicSpotId || undefined
+      scenicSpotId: query.scenicSpotId || undefined,
+      sortBy: query.sortBy,
+      sortOrder: query.sortOrder
     }
     const res: any = await getTicketTypes(params)
     tableData.value = res.data?.records || []
@@ -288,6 +305,18 @@ async function loadData() {
   } finally {
     loading.value = false
   }
+}
+
+const handleSortChange = ({ prop, order }: { prop: string; order: string }) => {
+  if (!prop || !order) {
+    // 排序清空，恢复默认按创建时间倒序
+    query.sortBy = undefined
+    query.sortOrder = undefined
+  } else {
+    query.sortBy = prop
+    query.sortOrder = order === 'ascending' ? 'asc' : 'desc'
+  }
+  loadData()
 }
 
 function openDialog(row?: any) {

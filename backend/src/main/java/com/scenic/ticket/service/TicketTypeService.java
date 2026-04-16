@@ -32,7 +32,8 @@ public class TicketTypeService {
      * 分页查询票种
      */
     public IPage<TicketType> listTicketTypes(int page, int size, Long scenicSpotId,
-                                              String category, Integer status, String name) {
+                                              String category, Integer status, String name,
+                                              String sortBy, String sortOrder) {
         LambdaQueryWrapper<TicketType> wrapper = new LambdaQueryWrapper<>();
 
         if (scenicSpotId != null) {
@@ -48,14 +49,56 @@ public class TicketTypeService {
             wrapper.like(TicketType::getName, name);
         }
 
-        wrapper.orderByDesc(TicketType::getCreatedAt);
+        // 处理排序
+        if (sortBy != null && !sortBy.isEmpty()) {
+            boolean isAsc = "asc".equalsIgnoreCase(sortOrder);
+            switch (sortBy) {
+                case "stock":
+                    wrapper.orderBy(true, isAsc, TicketType::getStock);
+                    break;
+                case "dailyLimit":
+                    wrapper.orderBy(true, isAsc, TicketType::getDailyLimit);
+                    break;
+                case "todaySold":
+                    wrapper.orderBy(true, isAsc, TicketType::getSoldToday);
+                    break;
+                case "todayRemaining":
+                    // 今日剩余是计算字段，需要用SQL表达式排序
+                    String orderSql = "CASE WHEN daily_limit IS NOT NULL AND daily_limit > 0 " +
+                                      "THEN GREATEST(0, LEAST(daily_limit - COALESCE(sold_today, 0), stock)) " +
+                                      "ELSE stock END " + (isAsc ? "ASC" : "DESC");
+                    wrapper.last("ORDER BY " + orderSql);
+                    break;
+                case "sellPrice":
+                    wrapper.orderBy(true, isAsc, TicketType::getPrice);
+                    break;
+                case "originalPrice":
+                    wrapper.orderBy(true, isAsc, TicketType::getOriginalPrice);
+                    break;
+                case "id":
+                    wrapper.orderBy(true, isAsc, TicketType::getId);
+                    break;
+                default:
+                    wrapper.orderByDesc(TicketType::getCreatedAt);
+            }
+        } else {
+            wrapper.orderByDesc(TicketType::getCreatedAt);
+        }
         IPage<TicketType> result = ticketTypeMapper.selectPage(new Page<>(page, size), wrapper);
 
-        // 填充景区名称
+        // 填充景区名称和今日剩余可购数量
         result.getRecords().forEach(tt -> {
             ScenicSpot spot = scenicSpotMapper.selectById(tt.getScenicSpotId());
             if (spot != null) {
                 tt.setScenicSpotName(spot.getName());
+            }
+            // 计算今日剩余可购数量：如果设置了每日限额，则取每日限额减去今日已售，否则取总库存
+            if (tt.getDailyLimit() != null && tt.getDailyLimit() > 0) {
+                int soldToday = tt.getSoldToday() != null ? tt.getSoldToday() : 0;
+                int remaining = tt.getDailyLimit() - soldToday;
+                tt.setTodayRemaining(Math.max(0, Math.min(remaining, tt.getStock())));
+            } else {
+                tt.setTodayRemaining(tt.getStock());
             }
         });
 
