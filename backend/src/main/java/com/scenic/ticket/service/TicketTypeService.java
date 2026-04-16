@@ -32,7 +32,8 @@ public class TicketTypeService {
      * 分页查询票种
      */
     public IPage<TicketType> listTicketTypes(int page, int size, Long scenicSpotId,
-                                              String category, Integer status, String name) {
+                                              String category, Integer status, String name,
+                                              String sortBy, String sortOrder) {
         LambdaQueryWrapper<TicketType> wrapper = new LambdaQueryWrapper<>();
 
         if (scenicSpotId != null) {
@@ -48,31 +49,136 @@ public class TicketTypeService {
             wrapper.like(TicketType::getName, name);
         }
 
-        wrapper.orderByDesc(TicketType::getCreatedAt);
+        boolean isAsc = sortOrder == null || "asc".equalsIgnoreCase(sortOrder);
+
+        // 如果是按remainingToday排序，需要先查询所有数据，计算后在内存排序，再分页
+        if ("remainingToday".equals(sortBy)) {
+            List<TicketType> allRecords = ticketTypeMapper.selectList(wrapper);
+
+            // 填充景区名称和计算今日剩余可购数量
+            allRecords.forEach(tt -> {
+                ScenicSpot spot = scenicSpotMapper.selectById(tt.getScenicSpotId());
+                if (spot != null) {
+                    tt.setScenicSpotName(spot.getName());
+                }
+                calculateRemainingToday(tt);
+            });
+
+            // 排序
+            if (isAsc) {
+                allRecords.sort((a, b) -> {
+                    Integer aVal = a.getRemainingToday();
+                    Integer bVal = b.getRemainingToday();
+                    if (aVal == null && bVal == null) return 0;
+                    if (aVal == null) return -1;
+                    if (bVal == null) return 1;
+                    return aVal.compareTo(bVal);
+                });
+            } else {
+                allRecords.sort((a, b) -> {
+                    Integer aVal = a.getRemainingToday();
+                    Integer bVal = b.getRemainingToday();
+                    if (aVal == null && bVal == null) return 0;
+                    if (aVal == null) return 1;
+                    if (bVal == null) return -1;
+                    return bVal.compareTo(aVal);
+                });
+            }
+
+            // 手动分页
+            IPage<TicketType> result = new Page<>(page, size);
+            result.setTotal(allRecords.size());
+            int start = (page - 1) * size;
+            if (start < allRecords.size()) {
+                int end = Math.min(start + size, allRecords.size());
+                result.setRecords(allRecords.subList(start, end));
+            } else {
+                result.setRecords(List.of());
+            }
+            return result;
+        }
+
+        // 其他字段用SQL排序
+        if (sortBy != null && !sortBy.isEmpty()) {
+            switch (sortBy) {
+                case "dailyLimit" -> {
+                    if (isAsc) {
+                        wrapper.orderByAsc(TicketType::getDailyLimit);
+                    } else {
+                        wrapper.orderByDesc(TicketType::getDailyLimit);
+                    }
+                }
+                case "soldToday" -> {
+                    if (isAsc) {
+                        wrapper.orderByAsc(TicketType::getSoldToday);
+                    } else {
+                        wrapper.orderByDesc(TicketType::getSoldToday);
+                    }
+                }
+                case "stock" -> {
+                    if (isAsc) {
+                        wrapper.orderByAsc(TicketType::getStock);
+                    } else {
+                        wrapper.orderByDesc(TicketType::getStock);
+                    }
+                }
+                case "price" -> {
+                    if (isAsc) {
+                        wrapper.orderByAsc(TicketType::getPrice);
+                    } else {
+                        wrapper.orderByDesc(TicketType::getPrice);
+                    }
+                }
+                default -> wrapper.orderByDesc(TicketType::getCreatedAt);
+            }
+        } else {
+            wrapper.orderByDesc(TicketType::getCreatedAt);
+        }
+
         IPage<TicketType> result = ticketTypeMapper.selectPage(new Page<>(page, size), wrapper);
 
-        // 填充景区名称
+        // 填充景区名称和计算今日剩余可购数量
         result.getRecords().forEach(tt -> {
             ScenicSpot spot = scenicSpotMapper.selectById(tt.getScenicSpotId());
             if (spot != null) {
                 tt.setScenicSpotName(spot.getName());
             }
+            calculateRemainingToday(tt);
         });
 
         return result;
     }
 
     /**
+     * 计算今日剩余可购数量
+     */
+    private void calculateRemainingToday(TicketType tt) {
+        // 如果设置了每日限购且大于0
+        if (tt.getDailyLimit() != null && tt.getDailyLimit() > 0) {
+            int sold = tt.getSoldToday() != null ? tt.getSoldToday() : 0;
+            int remaining = tt.getDailyLimit() - sold;
+            // 剩余数量不能小于0，也不能超过总库存
+            remaining = Math.max(0, Math.min(remaining, tt.getStock()));
+            tt.setRemainingToday(remaining);
+        } else {
+            // 没有设置每日限购时，剩余可购数量就是总库存
+            tt.setRemainingToday(tt.getStock());
+        }
+    }
+
+    /**
      * 获取某景区下启用的票种（售票用）
      */
     public List<TicketType> listActiveBySpot(Long scenicSpotId) {
-        return ticketTypeMapper.selectList(
+        List<TicketType> list = ticketTypeMapper.selectList(
                 new LambdaQueryWrapper<TicketType>()
                         .eq(TicketType::getScenicSpotId, scenicSpotId)
                         .eq(TicketType::getStatus, 1)
                         .gt(TicketType::getStock, 0)
                         .orderByAsc(TicketType::getPrice)
         );
+        list.forEach(this::calculateRemainingToday);
+        return list;
     }
 
     /**
@@ -87,6 +193,7 @@ public class TicketTypeService {
         if (spot != null) {
             tt.setScenicSpotName(spot.getName());
         }
+        calculateRemainingToday(tt);
         return tt;
     }
 

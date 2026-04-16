@@ -32,8 +32,10 @@ public class TicketTypeController {
             @RequestParam(required = false) Long scenicSpotId,
             @RequestParam(required = false) String category,
             @RequestParam(required = false) Integer status,
-            @RequestParam(required = false) String name) {
-        IPage<TicketType> result = ticketTypeService.listTicketTypes(page, size, scenicSpotId, category, status, name);
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortOrder) {
+        IPage<TicketType> result = ticketTypeService.listTicketTypes(page, size, scenicSpotId, category, status, name, sortBy, sortOrder);
         return Result.success(PageResult.of(result.getRecords(), result.getTotal(), result.getCurrent(), result.getSize()));
     }
 
