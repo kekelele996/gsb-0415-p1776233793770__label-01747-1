@@ -53,4 +53,10 @@ public class TicketType {
      */
     @TableField(exist = false)
     private String scenicSpotName;
+
+    /**
+     * 今日剩余可购数量（非数据库字段）
+     */
+    @TableField(exist = false)
+    private Integer remainingToday;
 }
